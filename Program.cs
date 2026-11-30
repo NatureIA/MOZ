@@ -62,7 +62,7 @@ app.Use(async(c,next)=>{
 });
 var storage=Path.GetFullPath(cfg["Storage:RootPath"]??"../private/documents",app.Environment.ContentRootPath);
 var webroot=Path.GetFullPath(app.Environment.WebRootPath??Path.Combine(app.Environment.ContentRootPath,"wwwroot"));
-app.MapGet("/health",()=>Results.Ok(new{app="MOZ",status=startup.Ready?"ok":startup.Failed?"error":"initializing",database=startup.Ready?"ready":startup.Failed?"error":"waiting",version="0.2.18",databaseStep=startup.Step,databaseErrorType=startup.ErrorType,databaseErrorNumber=startup.ErrorNumber}));
+app.MapGet("/health",()=>Results.Ok(new{app="MOZ",status=startup.Ready?"ok":startup.Failed?"error":"initializing",database=startup.Ready?"ready":startup.Failed?"error":"waiting",version="0.2.19",databaseStep=startup.Step,databaseErrorType=startup.ErrorType,databaseErrorNumber=startup.ErrorNumber}));
 app.Lifetime.ApplicationStarted.Register(()=>_ = Task.Run(async()=>{
  for(var attempt=1;attempt<=4;attempt++){
  try{
@@ -116,6 +116,13 @@ app.Lifetime.ApplicationStarted.Register(()=>_ = Task.Run(async()=>{
  startup.Step="cargo-endpoints-schema";await db.Database.ExecuteSqlRawAsync("""
  IF COL_LENGTH(N'dbo.Stages',N'CargoRole') IS NULL
  ALTER TABLE [dbo].[Stages] ADD [CargoRole] nvarchar(max) NULL;
+ """);
+ startup.Step="operator-defaults-schema";await db.Database.ExecuteSqlRawAsync("""
+ IF COL_LENGTH(N'dbo.Tenants',N'DefaultSpeedLimit') IS NULL ALTER TABLE dbo.Tenants ADD DefaultSpeedLimit float NOT NULL CONSTRAINT DF_MOZ_TenantSpeed DEFAULT(80);
+ IF COL_LENGTH(N'dbo.Tenants',N'DefaultMaxAccuracy') IS NULL ALTER TABLE dbo.Tenants ADD DefaultMaxAccuracy float NOT NULL CONSTRAINT DF_MOZ_TenantAccuracy DEFAULT(50);
+ IF COL_LENGTH(N'dbo.Tenants',N'DefaultStopSeconds') IS NULL ALTER TABLE dbo.Tenants ADD DefaultStopSeconds int NOT NULL CONSTRAINT DF_MOZ_TenantStop DEFAULT(180);
+ IF COL_LENGTH(N'dbo.Tenants',N'DefaultGapSeconds') IS NULL ALTER TABLE dbo.Tenants ADD DefaultGapSeconds int NOT NULL CONSTRAINT DF_MOZ_TenantGap DEFAULT(120);
+ IF COL_LENGTH(N'dbo.Tenants',N'DefaultRouteTolerance') IS NULL ALTER TABLE dbo.Tenants ADD DefaultRouteTolerance float NOT NULL CONSTRAINT DF_MOZ_TenantRoute DEFAULT(200);
  """);
  startup.Step="link-self-registered-drivers";
  // Preserve legacy identity attestations. Link only open, unassigned demands.
