@@ -78,4 +78,10 @@ Check(metrics.LoadingSeconds==3600&&metrics.UnloadingSeconds==1800&&metrics.Hand
 Check(TripTiming.Measure(new Trip(),new[]{collectionStage,deliveryStage},Array.Empty<Pod>(),_=>null).UnloadingSeconds==null,"missing evidence not invented");
 var dense=new[]{Position(0,30),Position(5,30,lat:-27.8098),Position(10,30,lat:-27.8096),Position(15,30,lat:-27.79)};
 Check(RoadTrace.DenseSegments(dense,120).Count==1&&RoadTrace.DenseSegments(dense,120)[0].Count==3,"map matching never bridges a large GPS gap");
+var defaults=new Tenant();
+Check(new OperatorSettings(defaults.DefaultSpeedLimit,defaults.DefaultMaxAccuracy,defaults.DefaultStopSeconds,defaults.DefaultGapSeconds,defaults.DefaultRouteTolerance).Valid(),"default operator settings valid");
+Check(!new OperatorSettings(80,4,180,120,200).Valid(),"GPS error range");
+Check(!new OperatorSettings(double.NaN,50,180,120,200).Valid(),"non-finite velocity rejected");
+Check(!new OperatorSettings(80,50,180,20,200).Valid(),"minimum GPS gap");
+Check(new OperatorSettings(90,75,240,180,300).Valid(),"custom defaults valid");
 Console.WriteLine("Geometry and input rules passed.");
