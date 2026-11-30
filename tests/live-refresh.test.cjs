@@ -44,7 +44,7 @@ const sidebarStart=app.indexOf('const sidebarIcons='),sidebarEnd=app.indexOf('as
 assert.ok(sidebarStart>=0&&sidebarEnd>sidebarStart);
 w.eval("let me={id:'demo',role:'operator'};"+app.slice(sidebarStart,sidebarEnd));
 const workspace=doc.createElement('div');workspace.className='workspace';workspace.innerHTML='<aside class="side"><button id="sidebarToggle"></button>'+w.nav()+'</aside><section id="stableContent">Tela atual</section>';doc.body.append(workspace);
-assert.equal(workspace.querySelectorAll('.nav button svg').length,5);
+assert.equal(workspace.querySelectorAll('.nav button svg').length,6);
 const originalContent=workspace.querySelector('#stableContent');
 w.applySidebar(workspace,true);assert.ok(workspace.classList.contains('sidebar-collapsed'));assert.equal(workspace.querySelector('#sidebarToggle').getAttribute('aria-expanded'),'false');assert.equal(workspace.querySelector('#navTrips').getAttribute('aria-label'),'Tracking de viagens');
 w.applySidebar(workspace,false);assert.ok(!workspace.classList.contains('sidebar-collapsed'));assert.equal(workspace.querySelector('#sidebarToggle').getAttribute('aria-expanded'),'true');assert.equal(workspace.querySelector('#stableContent'),originalContent);
@@ -68,5 +68,5 @@ assert.ok(backend.includes('CPF já cadastrado. Entre com sua senha existente.')
 assert.ok(backend.includes('approved=true'));
 assert.ok(apiSource.includes('DriverAccounts.LockCpf(db,cpf)'));
 assert.ok(!apiSource.includes('d.Active&&d.IdentityVerified'));
-dom.window.close();
+const settingsStart=app.indexOf('function operationalFields('),settingsEnd=app.indexOf('async function newTrip()',settingsStart);assert.ok(settingsStart>=0&&settingsEnd>settingsStart);w.eval(app.slice(settingsStart,settingsEnd));const config=doc.createElement('div');config.innerHTML=w.operationalFields({speedLimit:80,maxAccuracy:50,stopSeconds:180,gapSeconds:120,routeTolerance:200});assert.equal(config.querySelector('[name=maxAccuracy]').value,'50');assert.ok(app.includes('useOperatorDefaults:!f.elements.customTracking.checked'));assert.ok(app.includes("params.set('search',tripSearch.trim())"));assert.ok(app.includes('clearTripFilters'));dom.window.close();
 console.log('Live update: stable row, focus, scroll, map and camera.');

@@ -119,24 +119,50 @@ public static class Api {
  var vehicles=units.Where(t=>t.hasPosition).ToList();
  return Results.Ok(new{total=counts.Sum(x=>x.count),scheduled=counts.Where(x=>x.status=="Programada").Sum(x=>x.count),active=states.Count,finalized=counts.Where(x=>x.status=="Finalizada").Sum(x=>x.count),cancelled=counts.Where(x=>x.status=="Cancelada").Sum(x=>x.count),stale=vehicles.Count(t=>t.stale),located=vehicles.Count,fresh=vehicles.Count(t=>!t.stale),withoutPosition=units.Count(t=>!t.hasPosition),vehicles,asOf=now});
  });
- api.MapGet("/trips",async(HttpContext c,MozDb db,int? page,Guid? clientId)=>{
+ api.MapGet("/operator-settings",async(HttpContext c,MozDb db)=>{
+ var u=await Current(c,db);if(!Operator(u))return Results.Forbid();
+ var t=await db.Tenants.AsNoTracking().SingleAsync(z=>z.Id==u!.TenantId);
+ return Results.Ok(new OperatorSettings(t.DefaultSpeedLimit,t.DefaultMaxAccuracy,t.DefaultStopSeconds,t.DefaultGapSeconds,t.DefaultRouteTolerance));
+ });
+ api.MapPost("/operator-settings",async(OperatorSettings x,HttpContext c,MozDb db)=>{
+ var u=await Current(c,db);if(!Operator(u))return Results.Forbid();
+ if(!x.Valid())return Bad("Confira os limites de velocidade, precisão, parada, comunicação e desvio.");
+ var t=await db.Tenants.SingleAsync(z=>z.Id==u!.TenantId);
+ t.DefaultSpeedLimit=x.SpeedLimit;t.DefaultMaxAccuracy=x.MaxAccuracy;t.DefaultStopSeconds=x.StopSeconds;t.DefaultGapSeconds=x.GapSeconds;t.DefaultRouteTolerance=x.RouteTolerance;
+ Record(db,u!,"Alterar parâmetros padrão de novas viagens",t.Id.ToString());return await Save(db);
+ });
+ api.MapGet("/trips",async(HttpContext c,MozDb db,int? page,Guid? clientId,string? search,string? status,DateTimeOffset? from,DateTimeOffset? to)=>{
  var u=await Current(c,db);if(u==null)return Results.Unauthorized();var q=Visible(db,u);var n=Math.Clamp(page??0,0,10000);
  if(clientId.HasValue){if(!Operator(u))return Results.Forbid();if(!await db.Clients.AnyAsync(z=>z.Id==clientId.Value&&z.TenantId==u.TenantId))return Bad("Cliente inválido.");q=q.Where(t=>t.ClientId==clientId.Value);}
- var total=await q.CountAsync();var items=await q.OrderByDescending(x=>x.Created).ThenBy(x=>x.Id).Skip(n*100).Take(100).ToListAsync();
+ if(from.HasValue)q=q.Where(t=>t.Scheduled>=from.Value);
+ if(to.HasValue)q=q.Where(t=>t.Scheduled<to.Value);
+ if(from.HasValue&&to.HasValue&&from>=to)return Bad("Período inválido.");
+ if(!string.IsNullOrWhiteSpace(search)){
+ var term=search.Trim();if(term.Length>160)return Bad("Busca deve ter até 160 caracteres.");
+ var lower=term.ToLowerInvariant();
+ q=q.Where(t=>t.Code.ToLower().Contains(lower)||t.Container.ToLower().Contains(lower)||t.DriverName.ToLower().Contains(lower)||t.Tractor.ToLower().Contains(lower)||t.Trailer.ToLower().Contains(lower)||t.Carrier.ToLower().Contains(lower)||(u.Role=="operator"&&db.Clients.Any(cl=>cl.Id==t.ClientId&&cl.TenantId==u.TenantId&&(cl.Name.ToLower().Contains(lower)||(cl.Cnpj!=null&&cl.Cnpj.Contains(lower))))));
+ }
+ var statuses=await q.Select(t=>t.Status).Distinct().OrderBy(s=>s).ToListAsync();
  object? summary=null;
  if(u.Role is "operator" or "client"){
  var counts=await q.GroupBy(t=>new{t.Status,Active=t.Finished==null&&t.TrackingSince!=null&&t.Status!="Cancelada"&&t.Status!="Finalizada"}).Select(g=>new{g.Key.Status,g.Key.Active,Count=g.Count()}).ToListAsync();
  summary=new{scheduled=counts.Where(x=>x.Status=="Programada").Sum(x=>x.Count),active=counts.Where(x=>x.Active).Sum(x=>x.Count),finalized=counts.Where(x=>x.Status=="Finalizada").Sum(x=>x.Count),cancelled=counts.Where(x=>x.Status=="Cancelada").Sum(x=>x.Count)};
  }
+ if(status=="__active")q=q.Where(t=>t.Finished==null&&t.TrackingSince!=null&&t.Status!="Finalizada"&&t.Status!="Cancelada");
+ else if(!string.IsNullOrWhiteSpace(status))q=q.Where(t=>t.Status==status);
+ var total=await q.CountAsync();var items=await q.OrderByDescending(x=>x.Created).ThenBy(x=>x.Id).Skip(n*100).Take(100).ToListAsync();
  var ids=items.Select(t=>t.ClientId).Distinct().ToArray();
  var clients=Operator(u)?await db.Clients.Where(z=>z.TenantId==u.TenantId&&ids.Contains(z.Id)).ToDictionaryAsync(z=>z.Id):new Dictionary<Guid,Client>();
- return Results.Ok(new{total,summary,items=items.Select(t=>TripView(t,u,clients.GetValueOrDefault(t.ClientId))).ToArray()});
+ return Results.Ok(new{total,summary,statuses,items=items.Select(t=>TripView(t,u,clients.GetValueOrDefault(t.ClientId))).ToArray()});
  });
  api.MapPost("/trips",async(TripInput x,HttpContext c,MozDb db,IHubContext<MozHub> hub)=>{
  var u=await Current(c,db);if(!Operator(u))return Results.Forbid();
  if(!await db.Clients.AnyAsync(z=>z.Id==x.ClientId&&z.TenantId==u!.TenantId))return Bad("Cliente inválido.");
- var cpf=Engine.Digits(x.DriverCpf);if(!Engine.ValidCpf(cpf)||x.Stages==null||x.Stages.Length is <1 or >50||x.SpeedLimit is <10 or >150||x.MaxAccuracy is <5 or >200||x.StopSeconds is <30 or >3600||x.GapSeconds is <30 or >3600)return Bad("CPF, etapas ou parâmetros inválidos.");
+ var cpf=Engine.Digits(x.DriverCpf??"");if(!Engine.ValidCpf(cpf))return Bad("CPF do motorista inválido.");
+ if(x.Stages==null||x.Stages.Length is <1 or >50)return Bad("Informe as etapas da viagem.");
  var tenant=await db.Tenants.FindAsync(u!.TenantId!.Value);if(tenant==null)return Results.Forbid();
+ if(x.UseOperatorDefaults)x=x with{SpeedLimit=tenant.DefaultSpeedLimit,MaxAccuracy=tenant.DefaultMaxAccuracy,StopSeconds=tenant.DefaultStopSeconds,GapSeconds=tenant.DefaultGapSeconds,RouteTolerance=tenant.DefaultRouteTolerance};
+ if(!new OperatorSettings(x.SpeedLimit,x.MaxAccuracy,x.StopSeconds,x.GapSeconds,x.RouteTolerance).Valid())return Bad("Parâmetros operacionais inválidos.");
  var reference=Engine.NormalizeTripReference(x.TripReference??x.Container);
  if(reference==null)return Bad("Informe o código da viagem (até 160 caracteres).");
  var driver=await db.Users.SingleOrDefaultAsync(z=>z.Cpf==cpf&&z.Role=="driver"&&z.Active);
@@ -309,6 +335,7 @@ public record UserInput(string Name,string Email,string Password,string Role,Gui
 public record RegistryInput(string Kind,string Name,string Reference);
 public record PlaceInput(string Name,string Address,double Lat,double Lon,double Radius,string? Polygon,Guid? ParentId);
 public record StageInput(Guid PlaceId,string Label,string? Kind,bool RequirePod,bool FinishOnPod,int SlaMinutes,string? CargoRole=null);
-public record TripInput(Guid ClientId,string DriverCpf,string? Carrier,string? Tractor,string? Trailer,string? Container,DateTimeOffset Scheduled,double SpeedLimit,double MaxAccuracy,int StopSeconds,int GapSeconds,StageInput[] Stages,string? PlannedRoute=null,double RouteTolerance=200,string? DriverName=null,string? TripReference=null);
+public record TripInput(Guid ClientId,string DriverCpf,string? Carrier,string? Tractor,string? Trailer,string? Container,DateTimeOffset Scheduled,double SpeedLimit,double MaxAccuracy,int StopSeconds,int GapSeconds,StageInput[] Stages,string? PlannedRoute=null,double RouteTolerance=200,string? DriverName=null,string? TripReference=null,bool UseOperatorDefaults=false);
+public record OperatorSettings(double SpeedLimit,double MaxAccuracy,int StopSeconds,int GapSeconds,double RouteTolerance){public bool Valid()=>double.IsFinite(SpeedLimit)&&SpeedLimit is >=10 and <=150&&double.IsFinite(MaxAccuracy)&&MaxAccuracy is >=5 and <=200&&StopSeconds is >=30 and <=3600&&GapSeconds is >=30 and <=3600&&double.IsFinite(RouteTolerance)&&RouteTolerance is >=30 and <=10000;}
 public record ActionInput(string Action,string? Message);
 public record FixInput(Guid Id,DateTimeOffset At,double Lat,double Lon,double Accuracy,double? Speed,DateTimeOffset? TrackingSince=null);
