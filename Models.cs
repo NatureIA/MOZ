@@ -1,7 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 namespace Moz;
-public class Tenant { public Guid Id {get;set;}=Guid.NewGuid(); public string Name {get;set;}=""; public bool Active {get;set;}=true; public string Plan {get;set;}=""; public int TripLimit {get;set;}=0; }
+public class Tenant { public Guid Id {get;set;}=Guid.NewGuid(); public string Name {get;set;}=""; public bool Active {get;set;}=true; public string Plan {get;set;}=""; public int TripLimit {get;set;}=0; public double DefaultSpeedLimit {get;set;}=80; public double DefaultMaxAccuracy {get;set;}=50; public int DefaultStopSeconds {get;set;}=180; public int DefaultGapSeconds {get;set;}=120; public double DefaultRouteTolerance {get;set;}=200; }
 public class User { public Guid Id {get;set;}=Guid.NewGuid(); public Guid? TenantId {get;set;} public Guid? ClientId {get;set;} public string Role {get;set;}=""; public string Name {get;set;}=""; public string Login {get;set;}=""; public string PasswordHash {get;set;}=""; public string? Cpf {get;set;} public string? Phone {get;set;} public bool Active {get;set;}=true; public bool IdentityVerified {get;set;} }
 public class Client { public Guid Id {get;set;}=Guid.NewGuid(); public Guid TenantId {get;set;} public string Name {get;set;}=""; public string? Cnpj {get;set;} }
 public class OperatorDriver { public Guid TenantId {get;set;} public string Cpf {get;set;}=""; public string Name {get;set;}=""; }
